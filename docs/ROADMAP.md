@@ -1,4 +1,9 @@
-# Current roadmap — November 5, 2026
+# Current roadmap — December 2, 2026
+
+## Phase 2 — Storm Review BI
+
+The [map-first storm review](STORM_REVIEW_BI.md) combines a historical event timeline, reference weather, geographic evidence, like-for-like comparisons and a public hourly export. The local replay adds hour and corridor detail while keeping private data off the published artifact. Review the January 14–15 and January 24–25 windows to assess the workflow and its data limits. Public deployment uses GitHub Pages. Forecasting and prescriptive studies follow the BI milestone and their evidence prerequisites below.
+
 
 
 ## Phase 2 extension — road-passage evidence V3.1
@@ -19,7 +24,7 @@ The charter defines stages, not deadlines. Historical execution evidence remains
 | --- | --- | --- |
 | 0 — Source feasibility | Completed for the selected municipal files and historical weather interface | Pinned versions, contracts and licences recorded; future sources still require inspection |
 | 1 — Data foundation | Four municipal weeks historically native-ingested and COMPLETE; three-week Gold historically published | Four-week Gold candidate reconciles locally. Native publication remains blocked by exact private approval inputs and secure access |
-| **2 — Operational analytics** | **Completed as a local, reproducible historical MVP** | Actual interactive dashboard: four-week overview, equipment composition, day/hour recording patterns, coarse concentration, cached weather and UTC sensitivity. 298,051 observations reconcile; private detail rebuilt locally; no native dashboard deployment |
+| **2 — Operational analytics** | **Active. Historical MVP and Storm Review BI implemented** | Seven source weeks and 338,746 validated observations. Event playback, weather, geographic evidence, and spreadsheet export. Public deployment requires GitHub Pages configuration |
 | 3 — Prediction | Not started | Requires the minimum information below; historical reanalysis is descriptive context, not decision-time forecast input |
 | 4 — Decision analytics | Deferred | Requires useful predictions or explicit scenarios, actual capacity/crew/resource definitions and policy objectives |
 | 5 — Portfolio release | Partly implemented | Public code, aggregate dashboard, tests, CI and reproduction guide exist; owner review and a clean release remain |

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>WinterOps | Windsor storm review</title>
+  <link rel="stylesheet" href="leaflet.css">
+  <link rel="stylesheet" href="storm.css">
+  <script defer src="leaflet.js"></script>
+  <script defer src="geospatial_core.js"></script>
+  <script defer src="storm_metrics.js"></script>
+  <script defer src="storm.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="./" aria-label="WinterOps home"><span aria-hidden="true">❄</span> WinterOps</a>
+    <nav aria-label="Dashboard sections"><a href="#map-section">Map</a> <a href="#compare">Compare</a> <a href="#methods">Methods</a></nav>
+  </header>
+  <main>
+    <div class="intro">
+      <p class="eyebrow">Windsor, Ontario · January–February 2026</p>
+      <h1>Storm review</h1>
+      <p>Replay historical snowfall and municipal equipment reporting. Compare events and inspect the roads behind the recorded activity.</p>
+    </div>
+    <p id="load-status" role="status">Loading the historical snapshot…</p>
+    <section id="workspace" hidden>
+      <div class="event-controls">
+        <label>Storm window <select id="event"></select></label>
+        <label>Compare with <select id="compare-event"></select></label>
+        <label>Weather clock <select id="clock"><option value="America/Toronto">Toronto (working assumption)</option><option value="UTC">UTC sensitivity</option></select></label>
+      </div>
+      <div class="kpis" aria-label="Selected storm totals">
+        <article><span>Windsor snowfall</span><strong id="kpi-snow"></strong><small>Fixed reference · full storm window</small></article>
+        <article><span>Recorded observations</span><strong id="kpi-count"></strong><small>City-level · full storm window</small></article>
+        <article><span>Telemetry available</span><strong id="kpi-recorded"></strong><small id="kpi-gaps"></small></article>
+        <article><span>Observations / recorded hour</span><strong id="kpi-rate"></strong><small>Missing hours excluded</small></article>
+      </div>
+      <section class="map-grid" id="map-section" aria-label="Synchronized map and hour detail">
+        <article class="panel map-panel">
+          <div class="panel-head">
+            <div><h2>Weather &amp; operations</h2><p id="map-time" aria-live="off"></p></div>
+            <button type="button" id="fit">Fit city &amp; weather</button>
+          </div>
+          <div id="map" aria-label="Interactive Windsor road, activity and weather map"></div>
+          <div class="layers">
+            <label>Weather
+              <select id="weather-variable">
+                <option value="0">Snowfall</option><option value="1">Precipitation</option><option value="2">Temperature</option>
+              </select>
+            </label>
+            <label class="check"><input id="city" type="checkbox" checked> City signal</label>
+            <label class="check"><input id="cells" type="checkbox"> Weekly cells</label>
+            <label class="check"><input id="roads" type="checkbox" checked> Evidence corridors</label>
+            <label class="check"><input id="local-paths" type="checkbox" checked disabled> Local paths &amp; weather</label>
+          </div>
+          <div class="legend" id="legend"></div>
+          <div class="timeline">
+            <div class="timeline-head">
+              <div><h3>Storm timeline</h3><p>Snowfall and city observations by source-local hour</p></div>
+              <div class="play-controls">
+                <button id="prev" type="button" aria-label="Previous hour">−1h</button>
+                <button id="play" type="button">Play</button>
+                <button id="next" type="button" aria-label="Next hour">+1h</button>
+              </div>
+            </div>
+            <div id="chart" aria-label="Select an hour from the storm chart"></div>
+            <p id="chart-scale" class="footnote chart-scale"></p>
+            <input id="hour" type="range" min="0" value="0" aria-label="Storm hour">
+            <div class="timeline-labels"><span id="range-start"></span><span id="range-end"></span></div>
+          </div>
+        </article>
+        <aside class="panel details">
+          <div class="detail-section">
+            <p class="eyebrow">Selected hour</p>
+            <h2 id="hour-title"></h2>
+            <div id="telemetry" class="telemetry"></div>
+            <dl id="weather-values" class="weather-values"></dl>
+          </div>
+          <div class="detail-section">
+            <h3>Corridor explorer</h3>
+            <label for="corridor" class="sr-only">Evidence corridor</label>
+            <select id="corridor"></select>
+            <p id="corridor-detail"></p>
+            <p id="local-detail" hidden></p>
+          </div>
+          <div class="detail-section local">
+            <h3>Local route replay</h3>
+            <p>Open the verified V3.1 gzip on this device to show movement fragments and January matched weather. The file stays in browser memory.</p>
+            <label>Verified V3.1 file <input type="file" id="local-file" accept=".gz,application/gzip"></label>
+            <button id="unload" type="button" hidden>Unload local data</button>
+            <p id="local-status" role="status"></p>
+          </div>
+        </aside>
+      </section>
+      <section id="compare" class="panel analysis">
+        <div class="panel-head"><div><h2>Compare storm windows</h2><p>Common units, with recording gaps shown alongside the activity totals.</p></div>
+          <button id="download" type="button">Download hourly CSV</button>
+        </div>
+        <p id="insight" class="insight"></p>
+        <div class="table-wrap"><table id="comparison"><caption class="sr-only">Storm comparison</caption>
+          <thead><tr><th scope="col">Measure</th><th scope="col" id="col-first"></th><th scope="col" id="col-second"></th></tr></thead><tbody></tbody>
+        </table></div>
+        <p class="footnote">The CSV contains the two selected windows at city-hour grain, with blank activity fields for missing telemetry. Plow and spreader shares may overlap.</p>
+      </section>
+    </section>
+    <section id="methods" class="panel analysis">
+      <div class="panel-head"><div><h2>How to read the evidence</h2><p>Historical descriptive BI · seven source weeks · 338,746 validated observations</p></div></div>
+      <div class="methods-grid">
+        <article><h3>Weather and event boundaries</h3><p>Windows use the Windsor fixed-reference series under Toronto time, with at least 0.1 cm per wet hour and six dry hours between events. The UTC switch changes the weather join for the same source-clock window. Circles identify returned ERA5 grid centres. Accumulations describe the displayed hour, while temperature is measured at its start.</p></article>
+        <article><h3>Operations and roads</h3><p>City totals count recorded observations across the Windsor source, including its geographic fringe. The map’s 0.25° cells represent full source weeks. Public corridor counts pool all seven weeks, and local lines show evidence-supported movement fragments. Verified service completion and official historical maintenance assignments require independent records.</p></article>
+        <article><h3>Work with the export</h3><p>Filter the CSV by event ID and chart snowfall on the same timeline as city reporting. Use recorded-hour denominators and retain the blank activity fields. The export contains city and weather data only, including when local replay is loaded.</p></article>
+      </div>
+    </section>
+  </main>
+  <footer><span>WinterOps · historical research dashboard</span><span>Roads and telemetry © City of Windsor Open Data · weather via Open-Meteo / ERA5 · map by Leaflet</span><a href="https://github.com/cevateness/winterops-databricks-lab">Source &amp; methodology</a></footer>
+</body>
+</html>

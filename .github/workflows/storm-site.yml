@@ -1,0 +1,49 @@
+name: Storm review website
+
+on:
+  pull_request:
+    paths: [site/**, scripts/build_storm_site.py, tests/storm_metrics_test.js, .github/workflows/storm-site.yml, dashboard/**, data/weather_reference/**, docs/ROAD_EVIDENCE_V31*.json, src/winterops/**]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python scripts/build_storm_site.py --output dist/storm
+      - run: node --check site/storm.js
+      - run: node tests/storm_metrics_test.js dist/storm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winterops-storm-review
+          path: dist/storm
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          path: dist/storm
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
