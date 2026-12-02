@@ -21,18 +21,19 @@
     <div class="intro">
       <p class="eyebrow">Windsor, Ontario · January–February 2026</p>
       <h1>Storm review</h1>
-      <p>Replay historical snowfall and municipal equipment reporting. Compare events and inspect the roads behind the recorded activity.</p>
+      <p>Replay historical snowfall and municipal equipment reporting. Explore any of the 49 days or compare storm windows and inspect the roads behind the recorded activity.</p>
     </div>
     <p id="load-status" role="status">Loading the historical snapshot…</p>
     <section id="workspace" hidden>
       <div class="event-controls">
-        <label>Storm window <select id="event"></select></label>
+        <label>Explore <select id="period-mode"><option value="events">Storm windows</option><option value="days">Calendar days</option></select></label>
+        <label><span id="period-label">Storm window</span> <select id="event"></select></label>
         <label>Compare with <select id="compare-event"></select></label>
         <label>Weather clock <select id="clock"><option value="America/Toronto">Toronto (working assumption)</option><option value="UTC">UTC sensitivity</option></select></label>
       </div>
       <div class="kpis" aria-label="Selected storm totals">
-        <article><span>Windsor snowfall</span><strong id="kpi-snow"></strong><small>Fixed reference · full storm window</small></article>
-        <article><span>Recorded observations</span><strong id="kpi-count"></strong><small>City-level · full storm window</small></article>
+        <article><span>Windsor snowfall</span><strong id="kpi-snow"></strong><small>Fixed reference · selected window</small></article>
+        <article><span>Recorded observations</span><strong id="kpi-count"></strong><small>City-level · selected window</small></article>
         <article><span>Telemetry available</span><strong id="kpi-recorded"></strong><small id="kpi-gaps"></small></article>
         <article><span>Observations / recorded hour</span><strong id="kpi-rate"></strong><small>Missing hours excluded</small></article>
       </div>
@@ -40,7 +41,7 @@
         <article class="panel map-panel">
           <div class="panel-head">
             <div><h2>Weather &amp; operations</h2><p id="map-time" aria-live="off"></p></div>
-            <button type="button" id="fit">Fit city &amp; weather</button>
+            <div class="map-extents"><button type="button" id="fit-city">City streets</button> <button type="button" id="fit">Weather region</button></div>
           </div>
           <div id="map" aria-label="Interactive Windsor road, activity and weather map"></div>
           <div class="layers">
@@ -49,24 +50,30 @@
                 <option value="0">Snowfall</option><option value="1">Precipitation</option><option value="2">Temperature</option>
               </select>
             </label>
+            <label>Weather reference <select id="reference"></select></label>
+            <label>Operations <select id="operation"><option value="observations">All observations</option><option value="plow">Plow active</option><option value="spreader">Spreader active</option></select></label>
+            <label class="check"><input id="weather-layer" type="checkbox" checked> Weather on map</label>
             <label class="check"><input id="city" type="checkbox" checked> City signal</label>
             <label class="check"><input id="cells" type="checkbox"> Weekly cells</label>
             <label class="check"><input id="roads" type="checkbox" checked> Evidence corridors</label>
-            <label class="check"><input id="local-paths" type="checkbox" checked disabled> Local paths &amp; weather</label>
+            <label class="check"><input id="local-paths" type="checkbox" disabled> Local movement</label>
+            <label class="check"><input id="local-cells" type="checkbox" disabled> Local hourly cells</label>
           </div>
+          <div class="road-key" id="road-key"><strong>Top 24 corridors</strong> Candidate fragments · all seven weeks</div>
           <div class="legend" id="legend"></div>
           <div class="timeline">
             <div class="timeline-head">
-              <div><h3>Storm timeline</h3><p>Snowfall and city observations by source-local hour</p></div>
+              <div><h3>Hourly playback</h3><p id="timeline-measures"></p></div>
               <div class="play-controls">
+                <button id="peak" type="button" title="Jump to the earliest peak of the selected operations measure">Peak hour</button>
                 <button id="prev" type="button" aria-label="Previous hour">−1h</button>
                 <button id="play" type="button">Play</button>
                 <button id="next" type="button" aria-label="Next hour">+1h</button>
               </div>
             </div>
-            <div id="chart" aria-label="Select an hour from the storm chart"></div>
+            <div id="chart" aria-label="Select an hour from the timeline"></div>
             <p id="chart-scale" class="footnote chart-scale"></p>
-            <input id="hour" type="range" min="0" value="0" aria-label="Storm hour">
+            <input id="hour" type="range" min="0" value="0" aria-label="Playback hour">
             <div class="timeline-labels"><span id="range-start"></span><span id="range-end"></span></div>
           </div>
         </article>
@@ -94,7 +101,7 @@
         </aside>
       </section>
       <section id="compare" class="panel analysis">
-        <div class="panel-head"><div><h2>Compare storm windows</h2><p>Common units, with recording gaps shown alongside the activity totals.</p></div>
+        <div class="panel-head"><div><h2>Compare selected windows</h2><p>Common units, with recording gaps shown alongside the activity totals.</p></div>
           <button id="download" type="button">Download hourly CSV</button>
         </div>
         <p id="insight" class="insight"></p>

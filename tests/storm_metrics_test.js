@@ -49,3 +49,15 @@ assert.equal(csv.filter(line => line.includes(",UNKNOWN,,,,")).length, 3);
 assert(csv.every(line => line.split(",").length === 13));
 assert(!csv.join("").includes(data.weeks[0].processing_key));
 console.log("Verified public asset boundary, 14 events, weather alignment, two storm totals and CSV missingness.");
+
+const allHours = data.days.flatMap(day => day.rows);
+assert.equal(data.days.length, 49);
+assert(data.days.every(day => day.rows.length === 24));
+assert.equal(new Set(allHours.map(row => row.hour)).size, 1176);
+assert.equal(allHours.filter(row => row.observations === null).length, 729);
+assert.equal(allHours.reduce((n, row) => n + (row.observations ?? 0), 0), 338746);
+const indexed = new Map(allHours.map(row => [row.hour, row]));
+for (const event of data.events) {
+  for (const row of event.rows) assert.deepEqual(row, indexed.get(row.hour));
+}
+assert(allHours.every(row => Object.keys(row).sort().join() === "hour,observations,plow,spreader,weather,week"));

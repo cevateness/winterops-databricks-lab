@@ -2,7 +2,7 @@ name: Storm review website
 
 on:
   pull_request:
-    paths: [site/**, scripts/build_storm_site.py, tests/storm_metrics_test.js, .github/workflows/storm-site.yml, dashboard/**, data/weather_reference/**, docs/ROAD_EVIDENCE_V31*.json, src/winterops/**]
+    paths: [site/**, scripts/build_storm_site.py, tests/storm_metrics_test.js, tests/storm_browser.py, .github/workflows/storm-site.yml, dashboard/**, data/weather_reference/**, docs/ROAD_EVIDENCE_V31*.json, src/winterops/**]
   push:
     branches: [main]
   workflow_dispatch:
@@ -21,21 +21,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: python scripts/build_storm_site.py --output dist/storm
+      - run: python scripts/build_storm_site.py --output dist/storm --offline-html dist/download/WinterOps.html
       - run: node --check site/storm.js
       - run: node tests/storm_metrics_test.js dist/storm
+      - run: python -m pip install playwright
+      - name: Exercise public map controls and offline file in Chrome
+        run: python tests/storm_browser.py dist/storm --offline-html dist/download/WinterOps.html --browser "$(which google-chrome)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winterops-offline-map
+          path: dist/download/WinterOps.html
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: winterops-storm-review
           path: dist/storm
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: dist/storm
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

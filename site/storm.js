@@ -12,6 +12,19 @@ const weatherFields = [
   { name: "Precipitation", unit: "mm", field: "precipitation_activity_hour_mm", scale: 1.5 },
   { name: "Temperature", unit: "°C", field: "temperature_2m_c", scale: 12 },
 ];
+const operations = {
+  observations: { label: "all observations", state: "all" },
+  plow: { label: "plow-active observations", state: "plow_active" },
+  spreader: { label: "spreader-active observations", state: "spreader_active" },
+};
+const roadBands = [
+  { minimum: 1000, label: "1,000+", color: "#4e3268", weight: 4 },
+  { minimum: 500, label: "500–999", color: "#80638d", weight: 3 },
+  { minimum: 0, label: "Under 500", color: "#ab94af", weight: 2.5 },
+];
+const activeOperation = () => operations[$("operation").value];
+const activeReference = () => Number($("reference").value);
+const periods = () => data[$("period-mode").value];
 const equipmentColors = { plow_only: "#006967", spreader_only: "#703490", both: "#a84427", neither: "#51606b" };
 let data, map, cityBounds, cityOutline, corridorShapes, layers;
 let selected, comparison, hourIndex = 0, timer = null, local = null, localGeneration = 0;
@@ -25,6 +38,8 @@ function element(tag, content, className) {
 }
 
 async function json(path) {
+  const bundled = document.getElementById("embedded-" + path);
+  if (bundled) return JSON.parse(bundled.textContent);
   const response = await fetch(path);
   if (!response.ok) throw new Error(`Could not load ${path} (${response.status})`);
   return response.json();
@@ -50,7 +65,7 @@ function weatherMarker(latlng, value, variable, label, matched = false) {
 }
 
 function configureMap(roads, boundary, wards) {
-  map = L.map("map", { preferCanvas: true, scrollWheelZoom: false });
+  map = L.map("map", { preferCanvas: true, scrollWheelZoom: false, zoomSnap: 0.25 });
   const paneOrder = { context: 390, cells: 400, corridors: 410, paths: 420, weather: 440 };
   for (const [name, z] of Object.entries(paneOrder)) map.createPane(name).style.zIndex = z;
   cityOutline = L.geoJSON(boundary, {
@@ -74,38 +89,44 @@ function configureMap(roads, boundary, wards) {
     if (!corridorShapes.has(name)) corridorShapes.set(name, []);
     corridorShapes.get(name).push(feature);
   }
-  layers = Object.fromEntries(["cells", "corridors", "paths", "weather", "city"].map(key => [
+  layers = Object.fromEntries(["cells", "corridors", "paths", "weather", "city", "roadTargets"].map(key => [
     key, L.layerGroup().addTo(map),
   ]));
-  for (const { road_name: name } of data.corridors.slice(0, 24)) {
+  for (const { road_name: name, passage_candidates: passages } of data.corridors.slice(0, 24)) {
     const features = corridorShapes.get(name);
     if (!features) continue;
+    const band = roadBands.find(item => passages >= item.minimum);
     L.geoJSON(features, {
-      pane: "context", style: { color: "#546d75", weight: 4, opacity: 0.48 },
-    }).bindTooltip(element("span", name)).on("click", () => {
+      pane: "corridors", style: { color: band.color, weight: band.weight, opacity: 0.72 },
+    }).bindTooltip(element("span", `${name} · ${display(passages)} candidate fragments across seven weeks`)).on("click", () => {
       $("corridor").value = name;
       $("roads").checked = true;
       renderCorridor();
       renderComparison();
       renderHour(hourIndex);
-    }).addTo(map);
+    }).addTo(layers.roadTargets);
   }
   map.attributionControl.addAttribution('City of Windsor Open Data · Open-Meteo / ERA5');
-  map.fitBounds(cityBounds, { padding: [18, 18] });
+
   $("fit").onclick = () => {
     const bounds = L.latLngBounds(cityBounds.getSouthWest(), cityBounds.getNorthEast());
     for (const ref of data.references) bounds.extend([ref.centre[1], ref.centre[0]]);
     map.fitBounds(bounds, { padding: [26, 26] });
   };
+  $("fit-city").onclick = () => map.fitBounds(cityBounds, { padding: [28, 28] });
+  $("fit-city").onclick();
+  L.control.scale({ imperial: false }).addTo(map);
 }
 
 function renderCorridor(fit = false) {
   const name = $("corridor").value;
   const selectedCorridor = data.corridors.find(corridor => corridor.road_name === name);
   layers.corridors.clearLayers();
+  if ($("roads").checked) layers.roadTargets.addTo(map);
+  else layers.roadTargets.remove();
   $("corridor-detail").textContent = selectedCorridor
     ? `${display(selectedCorridor.passage_candidates)} passage fragments from ${display(selectedCorridor.supported_intervals)} supported intervals across ${selectedCorridor.source_weeks_present} source weeks. Fixed seven-week total.`
-    : "Choose a corridor or click a dark road on the map to inspect its pooled evidence.";
+    : "Choose a corridor or click a purple road on the map to inspect its pooled evidence.";
   if (!selectedCorridor || !$("roads").checked || !corridorShapes.has(name)) return;
   const line = L.geoJSON(corridorShapes.get(name), {
     pane: "corridors", style: { color: "#a84427", weight: 4.5 },
@@ -119,7 +140,7 @@ function localHour(row) {
   const road = name ? local.evidence31.road_names.indexOf(name) : null;
   return {
     scope: row.week, start: row.hour, end: WinterOpsGeo.stamp(WinterOpsGeo.minutes(row.hour) + 60),
-    state: "all", tier: "sequence", road, zone: currentClock(),
+    state: activeOperation().state, tier: "sequence", road, zone: currentClock(),
   };
 }
 
@@ -127,11 +148,19 @@ function renderLocal(row, variable) {
   const detail = $("local-detail");
   detail.hidden = true;
   const selection = localHour(row);
-  if (!selection || !$("local-paths").checked) return;
+  if (!selection) return;
   const frame = WinterOpsGeo.privateFrame(local, selection);
+  if ($("local-cells").checked) {
+    for (const { south, west, count } of frame.cells) {
+      L.rectangle([[south, west], [south + 0.005, west + 0.005]], {
+        pane: "cells", color: "#006967", weight: 0.8,
+        fillOpacity: Math.min(0.8, 0.12 + Math.log10(count + 1) * 0.23),
+      }).bindTooltip(element("span", `${display(count)} ${activeOperation().label} · local cell · selected hour`)).addTo(layers.cells);
+    }
+  }
   const drawing = WinterOpsGeo.boundedSegments(frame, null, 1000);
   const byState = new Map();
-  for (const { s } of drawing.rows) {
+  for (const { s } of ($("local-paths").checked ? drawing.rows : [])) {
     if (!byState.has(s[8])) byState.set(s[8], []);
     byState.get(s[8]).push([[s[5], s[4]], [s[7], s[6]]]);
   }
@@ -143,25 +172,42 @@ function renderLocal(row, variable) {
   const matched = WinterOpsGeo.weatherFrame(local, { ...selection, variable: weatherFields[variable].field });
   for (const sample of matched) {
     const grid = local.grids[sample.id];
-    if (grid) weatherMarker([grid.latitude, grid.longitude], sample.value, variable, "Activity-matched grid", true)
+    if (grid && $("weather-layer").checked) weatherMarker([grid.latitude, grid.longitude], sample.value, variable, "Activity-matched grid", true)
       .addTo(layers.weather);
   }
   detail.hidden = false;
   const loaded = row.observations === null ? "Telemetry missing" : `${display(drawing.selected)} supported intervals`;
   const scope = $("corridor").value ? "on selected corridor" : "across all corridors";
-  detail.textContent = `${loaded} ${scope} this hour${drawing.capped ? " · first 1,000 drawn" : ""}. ${matched.length} matched weather centres across the hour.`;
+  detail.textContent = `${loaded} ${scope} this hour${drawing.capped && $("local-paths").checked ? " · first 1,000 drawn" : ""}. ${display(frame.selectedObservations)} ${activeOperation().label} across ${frame.cells.length} local cells citywide. ${matched.length} matched weather centres across the hour.`;
 }
 
 function renderMap(row) {
   const variable = Number($("weather-variable").value);
   const { unit, name } = weatherFields[variable];
   for (const key of ["weather", "city", "cells", "paths"]) layers[key].clearLayers();
-  const legend = [`Weather circles show sampled ${name.toLowerCase()} (${unit}) at fixed grid centres`];
+  const showWeather = $("weather-layer").checked;
+  const legend = [];
+  if (showWeather) legend.push(`Blue labels show ${name.toLowerCase()} (${unit}) at ERA5 centres. Select a label to chart that reference`);
   const values = fixedWeather(row, variable);
   const definition = $("weather-values");
   definition.replaceChildren();
   data.references.forEach((ref, i) => {
-    weatherMarker([ref.centre[1], ref.centre[0]], values[i], variable, ref.name).addTo(layers.weather);
+    if (showWeather) {
+      const value = values[i] === null ? "—" : display(values[i], decimal) + " " + unit;
+      const label = element("span", undefined, "wx-label");
+      label.append(element("small", i === 0 ? "Windsor" : "North"), element("b", value));
+      label.classList.toggle("focused", i === activeReference());
+      const title = `${ref.name} · ${name} ${value} · select to chart`;
+      const marker = L.marker([ref.centre[1], ref.centre[0]], {
+        icon: L.divIcon({className: "wx-pin", html: label, iconSize: [78, 44], iconAnchor: [39, 44]}),
+        title, alt: title, pane: "weather",
+      }).on("click", () => {
+        $("reference").value = String(i);
+        renderChart();
+        renderHour(hourIndex);
+      }).addTo(layers.weather);
+      marker.getElement().setAttribute("aria-label", title);
+    }
     definition.append(element("dt", ref.name), element("dd",
       values[i] === null ? `${name} unavailable` : `${name} ${display(values[i], decimal)} ${unit}`));
   });
@@ -177,21 +223,34 @@ function renderMap(row) {
     legend.push(`Weekly cells begin ${data.weeks[row.week].source_week_start}`);
   }
   const recorded = row.observations !== null;
-  cityOutline.setStyle({ fillOpacity: !$("city").checked ? 0 : recorded ? Math.min(0.28, 0.055 + Math.log10(row.observations + 1) * 0.055) : 0.055,
-    fillColor: recorded ? "#157970" : "#b34a27", dashArray: recorded || !$("city").checked ? null : "5 6" });
+  const count = row[$("operation").value];
+  cityOutline.setStyle({
+    fillOpacity: $("city").checked && recorded ? Math.min(0.28, Math.log10(count + 1) * 0.065) : 0,
+    dashArray: recorded || !$("city").checked ? null : "5 6",
+  });
   if ($("city").checked) {
-    L.circleMarker(cityBounds.getCenter(), {
-      color: recorded ? "#005b55" : "#a84022", fillOpacity: recorded ? 0.52 : 0, weight: 2,
-      radius: recorded ? 7 + Math.min(21, Math.sqrt(row.observations) / 3) : 8,
-    }).bindTooltip(element("span", recorded
-      ? `City aggregate · ${display(row.observations)} observations · selected hour`
-      : "City aggregate · missing telemetry · activity unknown")).addTo(layers.city);
-    legend.push("City symbol represents the full dataset geography for this hour");
+    const amount = recorded ? display(count) : "Unknown";
+    const tag = element("span", undefined, "ops-label");
+    const flag = {observations: "Records", plow: "Plow active", spreader: "Spreader active"}[$("operation").value];
+    tag.append(element("small", flag), element("b", amount));
+    tag.classList.toggle("unknown", !recorded);
+    const title = recorded ? `${amount} ${activeOperation().label} · source-wide, selected hour` : "Missing telemetry · activity unknown";
+    const point = L.marker(cityBounds.getCenter(), {
+      icon: L.divIcon({className: "ops-pin", html: tag, iconSize: [80, 44], iconAnchor: [0, 0]}),
+      title, alt: title,
+    }).addTo(layers.city);
+    point.getElement().setAttribute("aria-label", title);
+    point.bindPopup(element("span", recorded
+      ? `${shortTime(row.hour)} · ${display(row.observations)} total, ${display(row.plow)} plow-active, ${display(row.spreader)} spreader-active. Flags overlap. Source-wide counts.` : title));
+    legend.push(`Teal label shows ${activeOperation().label} across the source this hour`);
   }
-  if ($("roads").checked) legend.push("Orange corridor marks the selected road");
+  if ($("roads").checked && $("corridor").value) legend.push("Orange line shows the selected road reference");
   renderLocal(row, variable);
-  if (local && $("local-paths").checked) legend.push("Local lines: teal plow, purple spreader, rust both; dashed circles: matched weather");
+  if (local && $("local-paths").checked) legend.push("Supported movement: teal plow only, purple spreader only, rust both");
+  if (local && $("local-cells").checked) legend.push("Darker local cells contain more selected observations this hour, across all roads");
+  if (local && showWeather) legend.push("Dashed circles show activity-matched grid samples where available");
   $("legend").textContent = legend.join(" · ");
+  $("road-key").hidden = !$("roads").checked;
 }
 
 function stopPlayback() {
@@ -222,35 +281,48 @@ function renderHour(index) {
 function renderChart() {
   const clock = currentClock();
   const scaleRows = [...selected.rows, ...comparison.rows];
-  const maximumSnow = Math.max(0.1, ...scaleRows.map(row => row.weather[clock][0][0] ?? 0));
-  const maximumObservations = Math.max(1, ...scaleRows.map(row => row.observations ?? 0));
+  const reference = activeReference(), variable = Number($("weather-variable").value);
+  const {name, unit} = weatherFields[variable];
+  const metric = $("operation").value;
+  const series = row => row.weather[clock][reference][variable];
+  const samples = scaleRows.map(series).filter(Number.isFinite);
+  const minimum = Math.min(0, ...samples), maximum = Math.max(0, ...samples);
+  const extent = maximum - minimum || 1;
+  const maximumObservations = Math.max(1, ...scaleRows.map(row => row[metric] ?? 0));
+  $("timeline-measures").textContent = `${data.references[reference].name} ${name.toLowerCase()} and source-wide ${operations[metric].label}.`;
   const chart = $("chart");
   chart.replaceChildren();
   selected.rows.forEach((row, index) => {
-    const snow = row.weather[clock][0][0];
+    const sample = series(row);
     const button = element("button", undefined, row.observations === null ? "chart-hour missing" : "chart-hour");
     button.type = "button";
-    const title = `${shortTime(row.hour)} · ${snow === null ? "snowfall unavailable" : display(snow, decimal) + " cm snow"} · ${row.observations === null ? "missing telemetry" : display(row.observations) + " observations"}`;
+    const title = `${shortTime(row.hour)} · ${name} ${sample === null ? "unavailable" : display(sample, decimal) + " " + unit} · ${row.observations === null ? "missing telemetry" : display(row[metric]) + " " + operations[metric].label}`;
     button.title = title;
     button.setAttribute("aria-label", title);
-    for (const [className, value, max] of [
-      ["chart-snow", snow, maximumSnow], ["chart-ops", row.observations, maximumObservations],
-    ]) {
-      const bar = element("span", undefined, className);
-      bar.style.height = `${85 * (value ?? 0) / max}%`;
+    if (sample !== null) {
+      const bar = element("span", undefined, "chart-snow");
+      bar.style.bottom = `${5 + 88 * (Math.min(sample, 0) - minimum) / extent}%`;
+      bar.style.height = `${88 * Math.abs(sample) / extent}%`;
       button.append(bar);
     }
+    const ops = element("span", undefined, "chart-ops");
+    ops.style.height = `${88 * (row[metric] ?? 0) / maximumObservations}%`;
+    button.append(ops);
     button.onclick = () => { stopPlayback(); renderHour(index); };
     chart.append(button);
   });
-  $("chart-scale").textContent = `Blue: snowfall (0–${display(maximumSnow, decimal)} cm). Teal: observations (0–${display(maximumObservations)}). Hatched: telemetry missing. Scales shared by both selected windows.`;
+  $("chart-scale").textContent = `Blue: ${name.toLowerCase()} (${display(minimum, decimal)} to ${display(maximum, decimal)} ${unit}). Teal: ${operations[metric].label} (0–${display(maximumObservations)}). Hatching marks missing telemetry. Both windows share scales.`;
+  const peak = selected.rows.reduce((best, row, i, rows) =>
+    row[metric] !== null && (best === -1 || row[metric] > rows[best][metric]) ? i : best, -1);
+  $("peak").disabled = peak === -1;
+  $("peak").onclick = () => { stopPlayback(); renderHour(peak); };
   $("range-start").textContent = shortTime(selected.start);
   $("range-end").textContent = shortTime(selected.end) + " · end exclusive";
 }
 
 function eventPassages(event) {
   const corridor = $("corridor").value;
-  const key = JSON.stringify([event.id, corridor]);
+  const key = JSON.stringify([event.id, corridor, activeOperation().state]);
   if (!localEventCounts.has(key)) {
     const fragments = new Set();
     for (const row of event.rows) {
@@ -295,7 +367,7 @@ function renderComparison() {
   }
   if (local) {
     const row = element("tr");
-    const heading = element("th", `Local passage fragments overlapping window · ${$("corridor").value || "all corridors"}`);
+    const heading = element("th", `Local passage fragments (${activeOperation().label}) · ${$("corridor").value || "all corridors"}`);
     heading.scope = "row";
     row.append(heading, element("td", display(eventPassages(selected))), element("td", display(eventPassages(comparison))));
     table.append(row);
@@ -310,8 +382,8 @@ function renderComparison() {
 
 function selectEvents() {
   stopPlayback();
-  selected = data.events.find(event => event.id === $("event").value);
-  comparison = data.events.find(event => event.id === $("compare-event").value);
+  selected = periods().find(event => event.id === $("event").value);
+  comparison = periods().find(event => event.id === $("compare-event").value);
   $("hour").max = String(selected.rows.length - 1);
   renderComparison();
   renderChart();
@@ -350,6 +422,7 @@ async function loadLocal(file) {
     local = candidate;
     localEventCounts.clear();
     renderComparison();
+    $("local-cells").disabled = false;
     $("local-paths").disabled = false;
     $("local-paths").checked = true;
     $("unload").hidden = false;
@@ -367,17 +440,30 @@ async function start() {
   data = catalog;
   $("workspace").hidden = false;
   configureMap(roads, boundary, wards);
-  for (const event of data.events) {
-    $("event").add(new Option(eventLabel(event), event.id));
-    $("compare-event").add(new Option(eventLabel(event), event.id));
+  data.references.forEach((ref, i) => $("reference").add(new Option(ref.name, i)));
+  function populatePeriods() {
+    const days = $("period-mode").value === "days";
+    const first = selected?.start.slice(0, 10), second = comparison?.start.slice(0, 10);
+    for (const id of ["event", "compare-event"]) {
+      $(id).replaceChildren();
+      for (const period of periods()) $(id).add(new Option(days ? period.id : eventLabel(period), period.id));
+    }
+    $("period-label").textContent = days ? "Calendar day" : "Storm window";
+    $("event").value = days ? first || data.days[0].id : "2026-01-14-13";
+    $("compare-event").value = days ? second || data.days[1].id : "2026-01-24-22";
   }
-  $("event").value = "2026-01-14-13";
-  $("compare-event").value = "2026-01-24-22";
+  populatePeriods();
+  for (const band of roadBands.slice().reverse()) {
+    const entry = element("span", band.label);
+    entry.style.borderColor = band.color;
+    $("road-key").append(entry);
+  }
+  $("period-mode").onchange = () => { populatePeriods(); selectEvents(); };
   $("corridor").add(new Option("All evidence corridors", ""));
   for (const { road_name: name } of data.corridors) $("corridor").add(new Option(name, name));
   $("event").onchange = selectEvents;
   $("compare-event").onchange = () => {
-    comparison = data.events.find(event => event.id === $("compare-event").value);
+    comparison = periods().find(event => event.id === $("compare-event").value);
     renderComparison();
     renderChart();
     renderHour(hourIndex);
@@ -385,7 +471,15 @@ async function start() {
   $("clock").onchange = () => { renderComparison(); renderChart(); renderHour(hourIndex); };
   $("corridor").onchange = () => { renderCorridor(true); renderComparison(); renderHour(hourIndex); };
   $("roads").onchange = () => { renderCorridor(); renderHour(hourIndex); };
-  for (const id of ["weather-variable", "city", "cells", "local-paths"]) {
+  $("operation").onchange = () => { renderComparison(); renderChart(); renderHour(hourIndex); };
+  $("weather-variable").onchange = () => { renderChart(); renderHour(hourIndex); };
+  $("reference").onchange = () => {
+    const [lon, lat] = data.references[activeReference()].centre;
+    if (!map.getBounds().contains([lat, lon])) $("fit").onclick();
+    renderChart();
+    renderHour(hourIndex);
+  };
+  for (const id of ["weather-layer", "city", "cells", "local-paths", "local-cells"]) {
     $(id).onchange = () => renderHour(hourIndex);
   }
   $("hour").oninput = () => { stopPlayback(); renderHour(Number($("hour").value)); };
@@ -412,6 +506,9 @@ async function start() {
     localEventCounts.clear();
     renderComparison();
     $("unload").hidden = true;
+    $("local-cells").disabled = true;
+    $("local-cells").checked = false;
+    $("local-paths").checked = false;
     $("local-paths").disabled = true;
     $("local-status").textContent = "Local replay unloaded.";
     renderHour(hourIndex);

@@ -2,7 +2,7 @@
 
 ## Storm Review BI
 
-[Storm Review](docs/STORM_REVIEW_BI.md) is the GitHub Pages-ready historical BI site for Windsor. Replay 14 snow windows with synchronized weather and operations, inspect named corridors, compare recording coverage and equipment flags, and download the public hourly comparison for Excel or Sheets. The walkthrough covers the GitHub build artifact, local preview, and Pages setup.
+[Storm Review](docs/STORM_REVIEW_BI.md) is the GitHub Pages-ready historical BI site for Windsor. Replay 49 calendar days or 14 snow windows with synchronized weather and equipment filters, inspect named corridors, compare recording coverage and equipment flags, and download the public hourly comparison for Excel or Sheets. The walkthrough covers the double-clickable GitHub offline map, local preview, and Pages setup.
 
 
 **Current extension — November 6, 2026:** [Road evidence and the unified map](dashboard/geospatial.html) now includes corridor selection, uncertainty/quality overlays and continuous fixed-reference weather for all seven weeks. Actual replay preserves **338,746 observations** and finds **37,126 passage-candidate fragments**; these are not completed service. The new portal sample reveals a twofold payload-multiplicity difference in one February window. Start with [V3.1 findings](docs/ROAD_EVIDENCE_V31_FINDINGS.md), [review / Windows reproduction](docs/ROAD_EVIDENCE_V31.md) and [executed verification](docs/ROAD_EVIDENCE_V31_VERIFICATION.md). **382 tests pass.** PRs #18–20 are merged; this is one follow-up from main. No native Databricks operations. Earlier milestones below are historical snapshots.

@@ -102,3 +102,22 @@ footer { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; padding: 1rem; just
 }
 
 .chart-scale { margin: .35rem 0 0; }
+
+.wx-label,.ops-label {
+  display: inline-block; white-space: nowrap; border-radius: .35rem;
+  padding: .15rem .45rem; font: bold 13px/1.4 system-ui,sans-serif;
+  font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px #122e3840;
+}
+.wx-label { background: #fff; color: #184d80; border: 2px solid #286ba6; }
+.wx-label.focused { color: #fff; background: #1b5792; }
+.wx-pin { text-align: center; }
+.wx-pin::after { content: ""; position: absolute; bottom: 0; left: 34px; border: 4px solid transparent; border-top-color: #286ba6; }
+.ops-label { background: #00625f; color: white; border: 2px solid white; }
+.ops-label.unknown { background: #fff4e9; color: #80381a; border: 2px dashed #9f4a28; }
+.wx-label small,.ops-label small { display: block; font-size: 9px; line-height: 1.25; color: inherit; text-transform: uppercase; letter-spacing: .04em; }
+.wx-label b,.ops-label b { font-size: 14px; }
+.wx-label,.ops-label { padding: .15rem .4rem; }
+.wx-pin::after { bottom: 1px; left: 35px; }
+.map-extents { display: flex; gap: .35rem; }
+.road-key { padding: .55rem 1rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; font-size: .82rem; color: var(--muted); }
+.road-key span { border-left: .8rem solid; padding-left: .3rem; }

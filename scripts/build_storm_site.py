@@ -1,5 +1,8 @@
 """Build the GitHub Pages artifact from allowlisted public inputs only."""
 import argparse
+from base64 import b64encode
+from hashlib import sha256
+from html import escape
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
@@ -59,27 +62,46 @@ def public_data():
             "source_week_end_exclusive": scope["source_week_end_exclusive"],
             "total": weekly["observation_count"], "cells": cells,
         })
+    # Use the exposure calendar as the spine so quiet days retain every clock hour.
+    hours = {}
+    days = []
+    for week, scope in enumerate(weeks):
+        day = datetime.fromisoformat(scope["source_week_start"])
+        stop = datetime.fromisoformat(scope["source_week_end_exclusive"])
+        week_total = 0
+        while day < stop:
+            rows = []
+            for offset in range(24):
+                hour = (day + timedelta(hours=offset)).isoformat(" ")
+                record = by_hour.get(hour)
+                if record and record["processing_key"] != scope["processing_key"]:
+                    raise ValueError("Activity hour belongs to a different source version")
+                row = {
+                    "hour": hour, "week": week,
+                    "observations": record["observation_count"] if record else None,
+                    "plow": record["plow_active_observations"] if record else None,
+                    "spreader": record["spreader_active_observations"] if record else None,
+                    "weather": {
+                        zone: [weather[hour, ref["reference_id"], zone] for ref in references]
+                        for zone in ZONE_NAMES
+                    },
+                }
+                rows.append(row)
+                hours[hour] = row
+                week_total += row["observations"] or 0
+            tomorrow = day + timedelta(days=1)
+            days.append({"id": day.date().isoformat(), "start": rows[0]["hour"],
+                         "end": tomorrow.isoformat(" "), "rows": rows})
+            day = tomorrow
+        if week_total != scope["total"]:
+            raise ValueError("Daily playback differs from validated weekly observations")
+
     events = []
     for event in results["weather"]["weather_defined_events"]:
         if (event["reference_id"], event["timezone_hypothesis"]) != ("windsor_centre", TORONTO):
             continue
         start = datetime.fromisoformat(event["start_source_local"])
-        rows = []
-        for offset in range(event["hours"]):
-            hour = (start + timedelta(hours=offset)).isoformat(" ")
-            record = by_hour.get(hour)
-            week = next(i for i, w in enumerate(weeks) if
-                        w["source_week_start"] <= hour[:10] < w["source_week_end_exclusive"])
-            rows.append({
-                "hour": hour, "week": week,
-                "observations": record["observation_count"] if record else None,
-                "plow": record["plow_active_observations"] if record else None,
-                "spreader": record["spreader_active_observations"] if record else None,
-                "weather": {
-                    zone: [weather[hour, ref["reference_id"], zone] for ref in references]
-                    for zone in ZONE_NAMES
-                },
-            })
+        rows = [hours[(start + timedelta(hours=i)).isoformat(" ")] for i in range(event["hours"])]
         if (start + timedelta(hours=len(rows))).isoformat(" ") != event["end_source_local_exclusive"]:
             raise ValueError("Event hour range differs from V3.1")
         if sum(r["observations"] is not None for r in rows) != event["recorded_hours"]:
@@ -93,7 +115,7 @@ def public_data():
             "edge": event["boundary_context_incomplete"], "rows": rows,
         })
     return {
-        "schema": 1, "events": events, "weeks": weeks,
+        "schema": 2, "days": days, "events": events, "weeks": weeks,
         "references": [
             {"name": name, "centre": ref["returned_centre_lon_lat"]}
             for name, ref in zip(("Windsor reference", "Regional north reference"), references, strict=True)
@@ -115,7 +137,36 @@ def build(output):
     )
 
 
+def build_offline(output, destination):
+    """Package the same public site for opening directly from a GitHub artifact."""
+    html = (output / "index.html").read_text(encoding="utf-8")
+    for filename in ("leaflet.css", "storm.css"):
+        css = (output / filename).read_text(encoding="utf-8")
+        html = html.replace(f'<link rel="stylesheet" href="{filename}">', f"<style>{css}</style>")
+    license_text = escape((output / "LICENSE.leaflet").read_text(encoding="utf-8"))
+    embedded = [f'<template id="leaflet-license">{license_text}</template>']
+    for filename in ("storm-data.json", "roads.geojson", "boundary.geojson", "wards.geojson"):
+        source = (output / filename).read_text(encoding="utf-8").replace("<", r"\u003c")
+        embedded.append(f'<script id="embedded-{filename}" type="application/json">{source}</script>')
+    hashes = []
+    for filename in ("leaflet.js", "geospatial_core.js", "storm_metrics.js", "storm.js"):
+        js = (output / filename).read_text(encoding="utf-8")
+        if "</script" in js.lower():
+            raise ValueError(f"Cannot inline script end tag in {filename}")
+        hashes.append("'sha256-" + b64encode(sha256(js.encode()).digest()).decode() + "'")
+        html = html.replace(f'<script defer src="{filename}"></script>', "")
+        embedded.append(f"<script>{js}</script>")
+    html = html.replace("script-src 'self'", "script-src " + " ".join(hashes))
+    html = html.replace("connect-src 'self'", "connect-src 'none'")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(html.replace("</body>", "\n".join(embedded) + "\n</body>"), encoding="utf-8")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
-    build(parser.parse_args().output)
+    parser.add_argument("--offline-html", type=Path, help="Optional double-clickable public review file")
+    args = parser.parse_args()
+    build(args.output)
+    if args.offline_html:
+        build_offline(args.output, args.offline_html)
