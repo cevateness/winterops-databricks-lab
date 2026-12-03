@@ -2,6 +2,22 @@
 (function (root) {
   "use strict";
 
+  // Weather-defined windows and calendar days reference the same source-local hours.
+  function connectWindows(catalog) {
+    if (catalog.schema === 2) return catalog;
+    if (catalog.schema !== 3) throw new Error("Unsupported storm catalog version");
+    const hours = catalog.days.flatMap(day => day.rows);
+    const boundaries = new Map(hours.map((row, index) => [row.hour, index]));
+    if (boundaries.size !== hours.length) throw new Error("Duplicate source-local hour");
+    boundaries.set(catalog.days[catalog.days.length - 1].end, hours.length);
+    const events = catalog.events.map(event => {
+      const start = boundaries.get(event.start), end = boundaries.get(event.end);
+      if (start === undefined || end === undefined || end <= start) throw new Error("Invalid storm bounds");
+      return { ...event, rows: hours.slice(start, end) };
+    });
+    return { ...catalog, events };
+  }
+
   function summary(rows, clock) {
     const recorded = rows.filter(row => row.observations !== null);
     const snow = rows.map(row => row.weather[clock][0][0]);
@@ -30,7 +46,17 @@
     return [header, ...rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   }
 
-  const api = { summary, csv };
+  function extremeIndex(rows, read, lowest = false) {
+    let best = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const value = read(rows[i]);
+      if (!Number.isFinite(value)) continue;
+      if (best < 0 || (lowest ? value < read(rows[best]) : value > read(rows[best]))) best = i;
+    }
+    return best;
+  }
+
+  const api = { connectWindows, summary, csv, extremeIndex };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.StormMetrics = api;
 })(globalThis);

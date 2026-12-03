@@ -25,7 +25,6 @@ ASSETS = {
     "dashboard/vendor/leaflet.js": "leaflet.js",
     "dashboard/vendor/leaflet.css": "leaflet.css",
     "dashboard/vendor/LICENSE.leaflet": "LICENSE.leaflet",
-    "dashboard/context/roads.geojson": "roads.geojson",
     "dashboard/context/boundary.geojson": "boundary.geojson",
     "dashboard/context/wards.geojson": "wards.geojson",
 }
@@ -112,10 +111,10 @@ def public_data():
         events.append({
             "id": start.strftime("%Y-%m-%d-%H"), "start": event["start_source_local"],
             "end": event["end_source_local_exclusive"],
-            "edge": event["boundary_context_incomplete"], "rows": rows,
+            "edge": event["boundary_context_incomplete"],
         })
     return {
-        "schema": 2, "days": days, "events": events, "weeks": weeks,
+        "schema": 3, "days": days, "events": events, "weeks": weeks,
         "references": [
             {"name": name, "centre": ref["returned_centre_lon_lat"]}
             for name, ref in zip(("Windsor reference", "Regional north reference"), references, strict=True)
@@ -128,13 +127,33 @@ def public_data():
     }
 
 
+def display_streets():
+    """One multipart geometry per street name. Each original line stays separate."""
+    lines_by_name = {}
+    for feature in read_json("dashboard/context/roads.geojson")["features"]:
+        geometry = feature["geometry"]
+        if geometry["type"] != "LineString":
+            raise ValueError("Unexpected reference street geometry")
+        name = feature["properties"]["street_name"]
+        lines_by_name.setdefault(name, []).append(geometry["coordinates"])
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "properties": {"street_name": name},
+             "geometry": {"type": "MultiLineString", "coordinates": lines}}
+            for name, lines in lines_by_name.items()
+        ],
+    }
+
+
 def build(output):
     output.mkdir(parents=True, exist_ok=True)
     for source, target in ASSETS.items():
         copyfile(ROOT / source, output / target)
-    (output / "storm-data.json").write_text(
-        json.dumps(public_data(), separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8"
-    )
+    for filename, content in (("roads.geojson", display_streets()), ("storm-data.json", public_data())):
+        (output / filename).write_text(
+            json.dumps(content, separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8"
+        )
 
 
 def build_offline(output, destination):
