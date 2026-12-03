@@ -21,12 +21,12 @@ a { color: var(--teal); text-underline-offset: .18em; }
 .brand span { color: #9cdddd; margin-right: .35rem; }
 nav { display: flex; gap: 1rem; font-size: .92rem; }
 main { max-width: 1392px; padding: 0 1rem 2rem; margin: auto; }
-.intro { margin: 1.6rem 0 1.25rem; }
+.intro { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem 1rem; margin: .9rem 0 .7rem; }
 p { margin: .25rem 0 .65rem; }
 .intro p:last-child { color: var(--muted); max-width: 50rem; }
 .eyebrow { color: var(--teal); font-weight: 700; font-size: .85rem; letter-spacing: .055em; text-transform: uppercase; }
 h1,h2,h3 { margin: 0; line-height: 1.2; }
-h1 { font-size: clamp(2rem, 6vw, 3.55rem); letter-spacing: -.045em; }
+h1 { font-size: clamp(1.6rem, 3vw, 2rem); letter-spacing: -.045em; }
 h2 { font-size: 1.25rem; }
 h3 { font-size: 1rem; }
 .event-controls,.layers,.play-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .85rem; }
@@ -95,7 +95,8 @@ footer { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; padding: 1rem; just
   .masthead, main { padding-inline: .7rem; }
   nav { gap: .55rem; }
   .kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .event-controls label { width: 100%; }
+  .event-controls { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem .6rem; }
+  .event-controls label, .event-controls select { min-width: 0; width: 100%; }
   .details,.methods-grid { grid-template-columns: 1fr; }
   #map { min-height: 22rem; }
   .panel-head,.timeline-head { align-items: start; flex-wrap: wrap; }
@@ -118,6 +119,33 @@ footer { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; padding: 1rem; just
 .wx-label b,.ops-label b { font-size: 14px; }
 .wx-label,.ops-label { padding: .15rem .4rem; }
 .wx-pin::after { bottom: 1px; left: 35px; }
-.map-extents { display: flex; gap: .35rem; }
+.map-stage { position: relative; }
+.map-extents { position: absolute; z-index: 1; top: .55rem; right: .55rem; display: flex; gap: .25rem; }
+.map-extents button { min-height: 2rem; font-size: .78rem; box-shadow: 0 1px 4px #122e3826; }
+#map-grain { position: absolute; bottom: 1.6rem; left: .55rem; z-index: 1; pointer-events: none; background: #fffffff2; color: #583763; padding: .12rem .4rem; font-size: .73rem; }
+#play { background: var(--teal); border-color: var(--teal); color: white; min-width: 4.4rem; }
+#compare .kpis { margin: 0 1rem; }
+summary { cursor: pointer; font-weight: 700; }
+details[open] summary { margin-bottom: .5rem; }
+.details .layers { padding: .4rem 0; gap: .25rem .7rem; }
+.details .legend,.details .road-key { padding: .4rem 0; }
+.highlights { display: grid; gap: .35rem; margin-top: .5rem; }
+.highlights button,#road-ranking button { text-align: left; color: var(--teal); font-size: .85rem; }
+#road-ranking { padding-left: 1.5rem; margin: .4rem 0; }
+#road-ranking button { border: 0; min-height: 1.9rem; padding: 0 .3rem; }
+#local-leaders h4 { margin: .5rem 0 0; }
+@media (max-width: 570px) {
+  .map-panel .panel-head { column-gap: .3rem; padding: .6rem; }
+  .map-panel h2 { font-size: 1rem; }
+  .map-panel .panel-head p { font-size: .78rem; }
+  .map-panel .play-controls button { padding: .3rem .45rem; }
+  .details { display: block; }
+  #compare .panel-head { display: grid; }
+}
+
 .road-key { padding: .55rem 1rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; font-size: .82rem; color: var(--muted); }
 .road-key span { border-left: .8rem solid; padding-left: .3rem; }
+.wx-pin::after { left: 68px; }
+@media (max-width: 570px) {
+  #map { min-height: 17rem; height: clamp(17rem, 76vw, 24rem); }
+}

@@ -7,7 +7,12 @@ const metrics = require("../site/storm_metrics.js");
 
 const output = process.argv[2];
 if (!output) throw new Error("Pass the built site directory");
-const data = JSON.parse(fs.readFileSync(path.join(output, "storm-data.json"), "utf8"));
+const catalog = JSON.parse(fs.readFileSync(path.join(output, "storm-data.json"), "utf8"));
+assert.equal(catalog.schema, 3);
+assert(catalog.events.every(event => !Object.hasOwn(event, "rows")));
+const data = metrics.connectWindows(catalog);
+assert.throws(() => metrics.connectWindows({...catalog, days: [...catalog.days, catalog.days[0]]}), /Duplicate/);
+assert.throws(() => metrics.connectWindows({...catalog, events: [{start: catalog.days[0].start, end: "missing"}]}), /bounds/);
 assert.deepEqual(fs.readdirSync(output).sort(), [
   "LICENSE.leaflet", "boundary.geojson", "geospatial_core.js", "index.html",
   "leaflet.css", "leaflet.js", "roads.geojson", "storm-data.json", "storm.css",
@@ -58,6 +63,24 @@ assert.equal(allHours.filter(row => row.observations === null).length, 729);
 assert.equal(allHours.reduce((n, row) => n + (row.observations ?? 0), 0), 338746);
 const indexed = new Map(allHours.map(row => [row.hour, row]));
 for (const event of data.events) {
-  for (const row of event.rows) assert.deepEqual(row, indexed.get(row.hour));
+  for (const row of event.rows) assert.strictEqual(row, indexed.get(row.hour));
 }
 assert(allHours.every(row => Object.keys(row).sort().join() === "hour,observations,plow,spreader,weather,week"));
+assert.equal(metrics.extremeIndex([null, -1, -2, -2], v => v, true), 2);
+assert.equal(metrics.extremeIndex([null, 0, 0], v => v), 1);
+assert.equal(metrics.extremeIndex([null, null], v => v), -1);
+
+// Projection preserves every original vertex and the boundary between disconnected lines.
+const geometry = name => JSON.parse(fs.readFileSync(name, "utf8")).features;
+const streets = new Map();
+for (const feature of geometry(path.join(__dirname, "../dashboard/context/roads.geojson"))) {
+  const name = feature.properties.street_name;
+  if (!streets.has(name)) streets.set(name, []);
+  streets.get(name).push(feature.geometry.coordinates);
+}
+for (const feature of geometry(path.join(output, "roads.geojson"))) {
+  assert.equal(feature.geometry.type, "MultiLineString");
+  assert.deepEqual(feature.geometry.coordinates, streets.get(feature.properties.street_name));
+  streets.delete(feature.properties.street_name);
+}
+assert.equal(streets.size, 0);
