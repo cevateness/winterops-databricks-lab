@@ -66,13 +66,19 @@ function indexLocal(d){
  return d._index;
 }
 function hourRows(map,prefix,lo,hi){const result=[];for(let h=Math.floor(lo/60);h<Math.ceil(hi/60);h++)result.push(...(map.get(prefix+'|'+h)||[]));return result;}
+// Inclusive flags preserve both-active observations under either equipment filter.
+function matchesState(filter, state) {
+ if (filter === 'plow_active') return state === 'plow_only' || state === 'both';
+ if (filter === 'spreader_active') return state === 'spreader_only' || state === 'both';
+ return filter === 'all' || filter === state;
+}
 function privateFrame(d,selection){
  const {scope,start,end,state}=selection,lo=minutes(start),hi=minutes(end);
  requireValue(hi>lo&&hi-lo<=360,'Playback bound: at most six source-clock hours');
  const ix=indexLocal(d),rows=hourRows(ix.cellHours,scope,lo,hi).filter(i=>ix.cells[i]>=lo&&ix.cells[i]<hi).map(i=>d.cells[i]);
- const visible=rows.filter(c=>state==='all'||c[4]===state),cells=new Map();
+ const visible=rows.filter(c=>matchesState(state,c[4])),cells=new Map();
  for(const c of visible){const k=c[2]+':'+c[3];const v=cells.get(k)||{south:c[2]/200,west:c[3]/200,count:0};v.count+=c[5];cells.set(k,v);}
- const segmentIndices=hourRows(ix.segmentHours,scope,lo,hi).filter(i=>{const s=d.segments[i],m=d.evidence31?.segment_marks[i];return ix.starts[i]>=lo&&ix.ends[i]<=hi&&(state==='all'||s[8]===state)&&(selection.episode==null||s[1]===selection.episode)&&(selection.road==null||m?.[2]===selection.road)&&(selection.tier!=='sequence'||m?.[0]===4);});
+ const segmentIndices=hourRows(ix.segmentHours,scope,lo,hi).filter(i=>{const s=d.segments[i],m=d.evidence31?.segment_marks[i];return ix.starts[i]>=lo&&ix.ends[i]<=hi&&matchesState(state,s[8])&&(selection.episode==null||s[1]===selection.episode)&&(selection.road==null||m?.[2]===selection.road)&&(selection.tier!=='sequence'||m?.[0]===4);});
  const segments=segmentIndices.map(i=>d.segments[i]),onsets=hourRows(ix.onsetHours,scope,lo,hi).filter(i=>ix.episodes[i]>=lo&&ix.episodes[i]<hi).map(i=>d.episodes[i]);
  return {cells:[...cells.values()],segments,segmentIndices,onsets,totalObservations:rows.reduce((n,c)=>n+c[5],0),selectedObservations:visible.reduce((n,c)=>n+c[5],0),status:rows.length?'RECORDED':'MISSING_TELEMETRY_ACTIVITY_UNKNOWN'};
 }
@@ -82,7 +88,7 @@ function evidenceFrame(d,selection){
  const e=d.evidence31;if(!e)return {quality:[],rejected:[],passages:[]};const ix=indexLocal(d),lo=minutes(selection.start),hi=minutes(selection.end);
  const quality=hourRows(ix.qualityHours,selection.scope,lo,hi).map(i=>e.quality_cells[i]).filter(r=>minutes(r[1])>=lo&&minutes(r[1])<hi&&r[4]===selection.quality);
  const rejected=hourRows(ix.rejectedHours,selection.scope,lo,hi).map(i=>e.rejected_intervals[i]).filter(r=>minutes(r[1])>=lo&&minutes(r[1])<hi);
- const passages=[...new Set(hourRows(ix.passageHours,selection.scope,lo,hi))].map(i=>e.passages[i]).filter(p=>minutes(p[2])<hi&&minutes(p[3])>lo&&(selection.road==null||p[1]===selection.road)&&(selection.state==='all'||p[6]===selection.state));
+ const passages=[...new Set(hourRows(ix.passageHours,selection.scope,lo,hi))].map(i=>e.passages[i]).filter(p=>minutes(p[2])<hi&&minutes(p[3])>lo&&(selection.road==null||p[1]===selection.road)&&matchesState(selection.state,p[6]));
  return{quality,rejected,passages};
 }
 function boundedSegments(frame,bounds,limit=4000){const visible=frame.segments.map((s,i)=>({s,index:frame.segmentIndices[i]})).filter(({s})=>!bounds||(Math.max(s[4],s[6])>=bounds.west&&Math.min(s[4],s[6])<=bounds.east&&Math.max(s[5],s[7])>=bounds.south&&Math.min(s[5],s[7])<=bounds.north));return{rows:visible.slice(0,limit),visible:visible.length,selected:frame.segments.length,capped:visible.length>limit};}
